@@ -36,6 +36,61 @@ TIMER_W = """
 """
 ISR = "tb1_isr:\n    bclr #2, @0xfff7:8\n    rte\n"
 DONE = "    mov.b #0xa5, r0l\n    mov.b r0l, @0xff20\n9:  bra 9b\n"
+# The handler counts entries at f800, cancels module standby, then disables
+# and clears compare match A so a retained request cannot repeat.
+STANDBY_ISR = """tw_isr:
+    mov.b @0xf800, r2l
+    inc.b r2l
+    mov.b r2l, @0xf800
+    bset #6, @0xfffb:8
+    sub.b r2l, r2l
+    mov.b r2l, @0xf0f2
+    mov.b @0xf0f3, r2l
+    and.b #0xfe, r2l
+    mov.b r2l, @0xf0f3
+    rte
+"""
+# Attempt to clear IMFA in standby, record it at f801, then unmask interrupts.
+PENDING = """    mov.b @0xf0f3, r0l
+    and.b #0xfe, r0l
+    mov.b r0l, @0xf0f3
+    mov.b @0xf0f3, r0l
+    and.b #0x01, r0l
+    mov.b r0l, @0xf801
+    andc #0x7f, ccr
+    nop
+    nop
+"""
+# Set IMIEA in standby and leave interrupts unmasked for about 1000 states.
+ENABLE_STOPPED = """    mov.b #0x01, r0l
+    mov.b r0l, @0xf0f2
+    andc #0x7f, ccr
+    mov.w #200, r1
+2:  dec.w #1, r1
+    bne 2b
+    orc #0x80, ccr
+"""
+
+
+def standby_compare(tierw):
+    # Count phi with interrupts masked until compare match A sets IMFA, stop
+    # TCNT, then enter module standby with the given TIERW.
+    return f"""    sub.b r0l, r0l
+    mov.b r0l, @0xf800
+    bset #6, @0xfffb:8
+    mov.w #0x0040, r0
+    mov.w r0, @0xf0f8
+    mov.b #{tierw:#04x}, r0l
+    mov.b r0l, @0xf0f2
+    mov.b #0x80, r0l
+    mov.b r0l, @0xf0f0
+1:  mov.b @0xf0f3, r0l
+    btst #0, r0l
+    beq 1b
+    sub.b r0l, r0l
+    mov.b r0l, @0xf0f0
+    bclr #6, @0xfffb:8
+"""
 
 
 def mode_case(name, syscr1, syscr2, low, high, question, source):
@@ -83,6 +138,38 @@ def cases():
                    "limitation": "The stopped interval is about 6000 states; only a count "
                                  "below 300 across it passes.",
                }, milliseconds=20)
+
+    yield Case("power-module-standby-timer-w-pending-request",
+               image(standby_compare(0x01) + PENDING + DONE + STANDBY_ISR, {35: "tw_isr"}),
+               {"ram": {"f800": "0101", "ff20": "a5"}, "interrupt_entries": 1},
+               evidence={
+                   "kind": "documented",
+                   "source": HARDWARE + " §10.7 item 4 (a request generated when Timer W enters "
+                             "module standby cannot be cleared)",
+                   "question": "When IMFA and IMIEA are set on entering module standby, does "
+                               "IMFA survive a clear attempt and request vector 35 once "
+                               "interrupts are unmasked?",
+                   "limitation": "The handler cancels standby before clearing IMFA, so only "
+                                 "the first entry is observed.",
+               })
+    yield Case("power-module-standby-timer-w-enable-while-stopped",
+               image(standby_compare(0x00) + ENABLE_STOPPED + DONE + STANDBY_ISR,
+                     {35: "tw_isr"}),
+               {"ram": {"f800": "00", "ff20": "a5"}, "interrupt_entries": 0},
+               evidence={
+                   "kind": "software_reasoned",
+                   "source": HARDWARE + " §5.4 (module standby stops the module clock), §10.7 "
+                             "item 4; lumirth/pw IrFinish, BeepLoadScore and BeepEnableTimer",
+                   "question": "When IMFA is set and IMIEA clear on entering module standby, "
+                               "does setting IMIEA while stopped leave Timer W without an "
+                               "interrupt request?",
+                   "limitation": "Retail firmware enters standby with IMFA retained after an "
+                                 "infrared session (IrFinish), sets IMIEA while stopped "
+                                 "(BeepLoadScore), and clears IMFA only after canceling standby "
+                                 "(BeepEnableTimer). Its handler cannot clear IMFA in standby, so "
+                                 "a request there would repeat indefinitely. The case does not "
+                                 "observe whether the TIERW write takes effect.",
+               })
 
     body = ("    bset #0, @0xfffa:8\n    mov.b #0x10, r0l\n    mov.b r0l, @0xf06c\n"
             "    sub.b r0l, r0l\n    mov.b r0l, @0xf06c\n    mov.b #0x08, r0l\n"
