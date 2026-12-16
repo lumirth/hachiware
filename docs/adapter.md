@@ -95,7 +95,7 @@ with `--session` and the following operations:
 
 | Argument | Operation |
 | --- | --- |
-| `--load-state FILE` | Resume a capture instead of supplying firmware and EEPROM. Endpoints and input timestamps remain absolute. |
+| `--load-state FILE` | Resume a capture instead of supplying firmware and EEPROM. It continues from the capture's `end_raw`. Endpoints and input timestamps remain absolute. |
 | `--history` | Record the complete event history. |
 | `--chunk-us N` | Bound individual host execution calls to N microseconds. |
 | `--write-ram ADDRESS:HEX` | Edit guest RAM before execution. Repeatable; ADDRESS is hexadecimal. |
@@ -106,6 +106,10 @@ The endpoint can be zero for initial inspection. The adapter writes `session.jso
 
 - `fault`: a description or null.
 - `start_raw`, `end_raw`, `requested_raw`: decimal strings in unsigned 64.64 seconds.
+  An adapter that captures only at certain instants, such as the end of the
+  instruction under way or a moment with nothing in flight, may run past the
+  requested endpoint to the next one, at most one second, and end the session
+  there; the observations, history and `state` then describe `end_raw`.
 - `observations`: final scalar observations, including `display_contrast` for gameplay.
 - `artifacts`: observation names mapped to simple filenames, including an opaque
   `state` capture. Contents must support byte-for-byte comparisons of equivalent runs.
