@@ -106,10 +106,9 @@ The endpoint can be zero for initial inspection. The adapter writes `session.jso
 
 - `fault`: a description or null.
 - `start_raw`, `end_raw`, `requested_raw`: decimal strings in unsigned 64.64 seconds.
-  An adapter that captures only at certain instants, such as the end of the
-  instruction under way or a moment with nothing in flight, may run past the
-  requested endpoint to the next one, at most one second, and end the session
-  there; the observations, history and `state` then describe `end_raw`.
+  An adapter that captures only between instructions may finish the
+  instruction under way at the requested endpoint, at most 10 ms, and end the
+  session there; the observations, history and `state` then describe `end_raw`.
 - `observations`: final scalar observations, including `display_contrast` for gameplay.
 - `artifacts`: observation names mapped to simple filenames, including an opaque
   `state` capture. Contents must support byte-for-byte comparisons of equivalent runs.

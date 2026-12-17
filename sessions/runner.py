@@ -123,10 +123,10 @@ class SessionRunner:
             raise RuntimeError(f"{name}: adapter failed; see {directory}")
         report = json.loads((output / "session.json").read_text())
         expected = (milliseconds << 64) // 1000
-        # A target may capture only at certain instants, such as the end of
-        # an instruction, ending the session up to a second past the endpoint.
+        # A target that captures between instructions may finish the one under
+        # way; 10 ms covers an instruction at the slowest system clock.
         if (report["fault"] is not None or int(report["requested_raw"]) != expected
-                or not expected <= int(report["end_raw"]) <= expected + (1 << 64)):
+                or not expected <= int(report["end_raw"]) <= expected + (1 << 64) // 100):
             raise ValueError(f"{name}: fault or incomplete session")
         record["run_seconds"] = report["run_seconds"]
         return Observation(output, report)
