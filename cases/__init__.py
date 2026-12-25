@@ -31,6 +31,7 @@ MODULES = (
     "sensor",
     "sensor_i2c",
     "serial",
+    "sleep_requests",
     "ssu",
     "standby",
     "timer_modes",
